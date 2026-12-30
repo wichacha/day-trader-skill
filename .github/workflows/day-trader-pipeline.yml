@@ -64,6 +64,7 @@ jobs:
           PY
 
       - name: Run trader-scanner (ORB)
+        continue-on-error: true
         run: python3 trader-scanner/scan.py orb --at "$ORB_TIME"
 
       - name: Run trader-news
@@ -86,6 +87,4 @@ jobs:
           path: trader/
           retention-days: 14
 
-          - name: Run trader-scanner (ORB)
-        continue-on-error: true
-        run: python3 trader-scanner/scan.py orb --at "$ORB_TIME"
+        
