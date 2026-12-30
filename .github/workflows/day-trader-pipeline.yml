@@ -85,3 +85,7 @@ jobs:
           name: trader-reports-${{ github.run_id }}
           path: trader/
           retention-days: 14
+
+          - name: Run trader-scanner (ORB)
+        continue-on-error: true
+        run: python3 trader-scanner/scan.py orb --at "$ORB_TIME"
