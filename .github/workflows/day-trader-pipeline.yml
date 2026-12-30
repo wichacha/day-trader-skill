@@ -1,0 +1,87 @@
+name: Day Trader Analysis Pipeline (No Trades)
+
+on:
+  # Allow manual runs from the GitHub Actions tab
+  workflow_dispatch:
+    inputs:
+      ticker:
+        description: "Ticker symbol to analyze"
+        required: true
+        default: "TSLA"
+      orb_time:
+        description: "Opening-range breakout time (ET)"
+        required: true
+        default: "10:15"
+      news_hours:
+        description: "Lookback window in hours for news"
+        required: true
+        default: "12"
+
+  # Scheduled run: Mon-Fri at 14:20 UTC (~10:20 AM EDT / 9:20 AM EST)
+  schedule:
+    - cron: "20 14 * * 1-5"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    env:
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      TICKER: ${{ github.event.inputs.ticker || 'TSLA' }}
+      ORB_TIME: ${{ github.event.inputs.orb_time || '10:15' }}
+      NEWS_HOURS: ${{ github.event.inputs.news_hours || '12' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Ensure trader/config.json exists and paper mode is enforced
+        run: |
+          mkdir -p trader
+          if [ ! -f trader/config.json ]; then
+            cat <<EOF > trader/config.json
+          {
+            "paper": true,
+            "sec_user_agent": "${SEC_USER_AGENT:-Your Name you@example.com}"
+          }
+          EOF
+          fi
+          python3 - <<'PY'
+          import json, sys
+          with open("trader/config.json", encoding="utf-8") as f:
+              cfg = json.load(f)
+          if cfg.get("paper") is not True:
+              print("ERROR: Safety check failed — 'paper' must be true in trader/config.json.")
+              sys.exit(1)
+          print("Pre-flight check passed: paper mode is true.")
+          PY
+
+      - name: Run trader-scanner (ORB)
+        run: python3 trader-scanner/scan.py orb --at "$ORB_TIME"
+
+      - name: Run trader-news
+        run: python3 trader-news/news.py --tickers "$TICKER" --hours "$NEWS_HOURS"
+
+      - name: Run entry, exit, and budget (required before trader-risk)
+        run: |
+          python3 trader-entry/entry.py check "$TICKER" --setup orb
+          python3 trader-exit/exit.py plan --stop or-mid --target 1R --write
+          python3 trader-budget/size.py --write
+
+      - name: Run trader-risk
+        run: python3 trader-risk/check.py
+
+      - name: Upload trader outputs as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trader-reports-${{ github.run_id }}
+          path: trader/
+          retention-days: 14
